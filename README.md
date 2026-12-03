@@ -1,4 +1,48 @@
-# PenGPT
+# KharchangGPT خرچنگ
+
+Hamed Yaghoobian | 2026
+
+A Persian PenGPT: Sam Greydanus's [PenGPT](https://github.com/greydanus/pengpt), a small transformer that writes with a pen,
+taught to write Persian by hand. Its name comes from *khat-e kharchang-ghoorbaghe*, خط خرچنگ‌قورباغه, crab-frog writing:
+what every Persian teacher has called a pupil's illegible scrawl, and what a model's first pages look like.
+
+Given a word and a writer, it writes the word as that writer might have, right to left, stroke by stroke: their stroke order,
+where their dots fall, how their letters join. It writes words, numbers and sums (with ×, ÷, + and =), and short sentences
+word by word. The model is small (8.8 million parameters) and is tested on writers it never trained on.
+
+Status: in training. **No trained weights are released yet**, and no data is in this repository: the licence of the
+training data is being settled first.
+
+## What this fork adds
+
+| Where | What |
+|---|---|
+| `pohdb/poh.py`, `pohdb/build.py` | Read the POH-Db online Persian handwriting database (InkML) and cut its pads into labelled words, each writer's words scaled together into PenGPT's frame (baseline at y = 0, the word's right edge at x = 0) |
+| `pohdb/page.py` | Cut whole handwritten paragraphs into words: find the lines from the pen's returns, then a dynamic program over the pieces of ink in reading order |
+| `ptrain/verify_pages.py` | Check each word cut from a paragraph with a trained model: its own label must fit its ink better than its neighbours' labels, and better than the same cut one piece longer or shorter |
+| `ptrain/digits.py`, `times.py`, `signs.py`, `equals.py` | More numbers and sums: Persian digits, and ×, ÷, + and = made from the writers' own strokes |
+| `ptrain/write_fa.py` and the `*_sheet.py` scripts | Write Persian sheets with a trained model (optionally with a PenGPT drawing beside a line: `متن :: english prompt`), and look at the data |
+| `pengpt.py`, `inference/tracing.py` | Two small changes so the key-value cache works on the Mac GPU (MPS) |
+
+The data is not here. To build it, download POH-Db yourself into `pohdb/data/` and accept its terms, then:
+
+```bash
+cd pohdb && python build.py ../ptrain/poh.hand.parquet --text poh.sentences.json
+cd .. && python3 pengpt.py train --dataset ptrain/poh.hand.parquet --out_dir ptrain/out/run --steps 60000 \
+  --n_layer 8 --n_embd 256 --n_head 4 --holdout 8 --max_text_length 80
+```
+
+## Licence
+
+Apache 2.0, the same as PenGPT, which this is a fork of (`LICENSE`, `NOTICE`). The training data keeps its own terms and is
+not covered by this licence.
+
+Part of [Commons](https://hamedyaghoobian.com/commons/). Its sibling, [Dastkhat](https://github.com/hamedyaghoobian/dastkhat),
+writes Persian by hand from a font.
+
+---
+
+## PenGPT (upstream)
 
 Sam Greydanus | 2026
 

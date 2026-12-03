@@ -934,7 +934,10 @@ class Attention(nn.Module):
             q, k = apply_rotary(q, *rotary), apply_rotary(k, *rotary)
         if cache is not None:
             buf, t = cache
-            buf.index_copy_(3, t, torch.stack([k, v]))
+            if buf.device.type == 'mps':   # no index_copy on the Mac GPU; the same write by indexing
+                buf[:, :, :, t] = torch.stack([k, v])
+            else:
+                buf.index_copy_(3, t, torch.stack([k, v]))
             k, v = buf
         y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask, is_causal=mask is None)
         return self.proj(_merge_heads(y))

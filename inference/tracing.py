@@ -469,8 +469,8 @@ class InkSight:
             for l, wl in enumerate(self.dec):
                 h = rms(x, wl["pre_self_attention_layer_norm__scale"])
                 q, k, v = (h[:, 0] @ wl["qkv"]).view(B, 3, H, HD).unbind(1)
-                kc[l].index_copy_(2, t, k[:, :, None].to(kv_dtype))
-                vc[l].index_copy_(2, t, v[:, :, None].to(kv_dtype))
+                kc[l][:, :, t] = k[:, :, None].to(kv_dtype)   # index_copy_ has no MPS kernel; this is the same write
+                vc[l][:, :, t] = v[:, :, None].to(kv_dtype)
                 o = F.scaled_dot_product_attention(q[:, :, None].to(kv_dtype), kc[l, :, :, :n], vc[l, :, :, :n],
                                                    attn_mask=bias[l].to(kv_dtype), scale=1.0).to(self.dtype)
                 x = x + o.transpose(1, 2).reshape(B, 1, D) @ wl["self_attention__out__kernel"]

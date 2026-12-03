@@ -1,0 +1,11 @@
+KharchangGPT
+Copyright 2026 Hamed Yaghoobian
+
+This is a fork of PenGPT by Sam Greydanus (https://github.com/greydanus/pengpt), licensed under the Apache License 2.0.
+
+Changes from PenGPT:
+- added pohdb/ and ptrain/: building Persian handwriting data from POH-Db, cutting paragraph pages into words, checking
+  the cuts with a trained model, synthetic numbers and signs for sums, and Persian writing sheets;
+- pengpt.py and inference/tracing.py: the key-value cache is written by indexing on the Mac GPU (MPS), where index_copy_
+  has no kernel;
+- README.md: a section on KharchangGPT above PenGPT's own.
