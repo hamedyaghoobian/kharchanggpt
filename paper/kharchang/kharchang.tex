@@ -1,0 +1,299 @@
+% KharchangGPT: build with   xelatex kharchang && bibtex kharchang && xelatex kharchang && xelatex kharchang
+\documentclass{article}
+
+\usepackage{fontspec}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{subfigure}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+\usepackage[accepted]{icml2025}
+\makeatletter
+\renewcommand{\ICML@appearing}{Preprint.}
+\makeatother
+\setmainfont{Times New Roman}
+\setmonofont{Courier New}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage[capitalize,noabbrev]{cleveref}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{stfloats}
+
+% Persian in running text: Vazirmatn, right to left.
+\TeXXeTstate=1
+\newfontfamily\persianfont[Path=fonts/, Script=Arabic, Scale=0.95]{Vazirmatn-Light.ttf}
+\newcommand{\fa}[1]{{\persianfont\beginR #1\endR}}
+
+% Notes for the authors; \renewcommand{\note}[1]{} hides them all.
+\newcommand{\note}[1]{\textcolor{red}{[#1]}}
+\newcommand{\pending}{\textcolor{red}{pending}}
+
+\icmltitlerunning{KharchangGPT}
+
+\begin{document}
+
+\twocolumn[
+\icmltitle{KharchangGPT: Teaching a Small Pen Transformer to Write Persian}
+
+\begin{icmlauthorlist}
+\icmlauthor{Hamed Yaghoobian}{muhlenberg}
+\end{icmlauthorlist}
+
+\icmlaffiliation{muhlenberg}{Department of Mathematics, Computer Science and Statistics, Muhlenberg College}
+\icmlcorrespondingauthor{Hamed Yaghoobian}{\note{address}}
+\icmlkeywords{Handwriting generation, Persian, Online handwriting, Transformers, Low-resource scripts}
+
+\vskip 0.3in]
+
+\printAffiliationsAndNotice{}
+
+\begin{abstract}
+PenGPT showed that a small decoder-only transformer, emitting pen strokes one token at a time, can write English in many hands. Can the same recipe learn Persian, a cursive script written right to left, whose letters change shape with their neighbours and carry their dots as separate strokes, from a tenth of the ink? We train KharchangGPT, named for \emph{khat-e kharchang-ghoorbaghe}, ``crab-frog writing'', the Persian idiom for an illegible scrawl, on the POH-Db online handwriting database. We add whole handwritten paragraphs by cutting them into words and keeping only the cuts that a trained model confirms, which adds a quarter more real words and 54 writers, and we add numbers and the signs of sums made from the writers' own strokes. Because no reader of handwritten Persian is at hand, we train one, and measure legibility on words that neither the reader nor the writer has ever seen. Starting from PenGPT's English weights helps most: against a matched model trained from scratch, it lowers the word score of held-out writers after three of their words by 0.022 nats per pen move and raises the share of never-seen words that the reader reads exactly from 21.8\% to 30.7\%. Words cut from paragraph pages help; cutting three times as many with a model-guided cutter gives the best prediction of new writers' ink but less legible writing, and putting Urdu handwriting between English and Persian does not help. We release the code under Apache 2.0.
+\end{abstract}
+
+\section{Introduction}
+
+Persian is written right to left in a cursive script. Most letters join their neighbours and take one of up to four shapes depending on where they fall in a word; a word breaks into several connected pieces wherever a non-joining letter stands; and many letters differ only in their dots, which a writer usually adds after the body of the piece, and sometimes after the whole word. A model that writes Persian has to get the order of all this right as well as its shape. Everyday Persian handwriting is not the calligrapher's nasta`liq but a quick, rounded hand close to naskh, and it is this hand that we model.
+
+PenGPT \citep{greydanus2026pengpt} learned English from about half a million words by 1,255 writers. The largest public collection of online Persian handwriting that we know of, POH-Db \citep{pohdb2023dataset}, gives us 49,080 words by 236 writers after cleaning, a tenth as much ink. Our copy of its Dec.\ 2023 release holds 118,887 transcribed words by 372 writers \note{the release reports 113,682: find how it counts}. We leave out the 20,498 written with a mouse or a touchpad, which leaves 98,389 words by 314 writers: 53,751 on word-list pads and 44,638 on paragraph pages. Most of the rest is lost in cutting: a line of a word-list pad that cannot be cut into its words is dropped whole, only 9,820 page words pass our checks, and writers left with fewer than 40 words are dropped (Section~\ref{sec:methods}, Appendix~\ref{app:pipeline}). This paper asks how far the same small model goes on that little data, and what helps most.
+
+Our contributions are: (1) a Persian PenGPT trained on POH-Db, with every step of the data preparation released; (2) two ways of adding whole handwritten paragraphs: cutting each page into words by geometry and keeping only the cuts a trained model confirms, and letting the model choose the cuts; (3) synthetic numbers and signs for written sums, built from the writers' own strokes; (4) a Persian handwriting reader and a legibility measure on held-out \emph{words}, not only held-out writers, since most Persian words in POH-Db are written by many writers; and (5) a matched comparison of starting from PenGPT's English weights against starting from scratch. Starting from English is the largest gain we find; the model-guided cutter recovers three times as many page words as the geometric one, and they improve the prediction of new writers' ink at a cost in legibility (Section~\ref{sec:results}).
+
+\section{Related Work}
+
+\paragraph{Generating handwriting.} \citet{graves2014generating} predicted continuous pen offsets with a recurrent network and an attention window over the text. PenGPT \citep{greydanus2026pengpt} replaced the mixture density output by a tokenizer, a walk on a grid merged by byte-pair encoding \citep{sennrich2016neural}, and the recurrent network by a small transformer \citep{vaswani2017attention}, and found that data, augmentation and training on several words by one writer at a time matter most. We take that recipe unchanged and ask what changes for Persian. Work on generating Arabic-script handwriting has mostly made pictures, not pen paths: words assembled from segmented glyphs \citep{elarian2015arabic}, characters built from shape models fitted to online samples \citep{dinges2016synthesis}, and adversarial networks that draw word images for Arabic \citep{alonso2019adversarial,eltay2022generative} and Urdu \citep{sharif2022urdu,memon2023content}, usually to enlarge the training data of a recognizer. We know of no model that writes Persian as a sequence of pen strokes in many hands.
+
+\paragraph{Persian and Arabic handwriting data.} Most Persian handwriting collections are scanned: forms of digits \citep{khosravi2007introducing}, characters \citep{mozaffari2009icdar,haghighi2009new} and words and text \citep{sadri2016novel,zohrevand2025comprehensive}. Online Persian data, with the pen's path, is rarer: a set of frequent subwords \citep{ghods2013study}, and POH-Db \citep{pohdb2023dataset}, collected through a public website \citep{sltlab_onhandcollect}, whose Dec.\ 2023 release holds 113,682 words by 372 writers and on which online recognition has been studied \citep{molavi2024selfattention}. Arabic has more: online town names \citep{elabed2009icdar,elabed2011adab,kherallah2011online,boubaker2021adab}, text lines \citep{mahmoud2018onlinekhatt}, sentences \citep{elanwar2010ohasd}, large vocabularies \citep{abdelaziz2014altecondb}, characters \citep{nakkach2020chakel,heshmat2021aolah} and calligraphy \citep{alyafeai2021calliar}, surveyed by \citet{boubaker2012online} and \citet{tagougui2013online}; and scanned collections such as IFN/ENIT \citep{pechwitz2002ifnenit} and KHATT \citep{mahmoud2012khatt,mahmoud2014khatt}.
+
+\paragraph{Reading handwriting.} PenGPT measured legibility with TrOCR \citep{li2021trocr}, an English reader. For Persian we train a convolutional--recurrent reader \citep{shi2017crnn} with a CTC output \citep{graves2006ctc}, the usual design for Persian and Arabic word recognition \citep{safarzadeh2020persian,maalej2018arabic}.
+
+\section{Methods}\label{sec:methods}
+
+\paragraph{Tokens and model.} We use PenGPT's tokenizer and model unchanged \citep{greydanus2026pengpt}: points are set on a common frame (baseline at $y=0$, an x-height of 0.123, points about 0.01 apart), snapped to a grid of 0.02, and the path between them written as steps to one of eight neighbouring cells with symbols for putting the pen down and lifting it; 512 byte-pair merges give a vocabulary of 526. Persian words start at their right edge, so we place each word's right edge at $x=0$. The model is a decoder-only transformer with cross-attention to the bytes of the text and a learned vector for the writer; runs 2--7 have 8 layers of 256 dimensions (8.8M parameters), and from run 8 on the model is 208 wide (5.9M parameters), the size of PenGPT's released English model, so that its weights can be used. Each step trains on 64 sequences of up to four words by one writer; most runs train for 60,000 steps (Appendix~\ref{app:hyper}).
+
+\paragraph{Data.} POH-Db records the input of every pad: Pen, Touch, TouchPen, Mouse or Touchpad in its own terms \note{check the database's description of Pen and TouchPen}. We keep the first three, written by hand with a pen, a finger or a pen on a touch screen; of their 53,751 words on word-list pads, 14,583 were written with a pen, 31,599 with a finger and 7,569 with a pen on a touch screen. Its word-list pads hold one, two or three words a line; we cut them at the widest gaps between pieces of ink, find each word's baseline as the densest row of ink, and scale each writer's words together so that their median ink height matches PenGPT's frame, keeping a writer's tall and short letters in proportion. A writer needs at least 40 words to be kept.
+
+\paragraph{Paragraph pages.} POH-Db also holds whole handwritten paragraphs with their text. We cut each page into lines by the pen's return to the right margin, and each line into words by a dynamic program over the pieces of ink in reading order, which scores each word's width against what its text predicts. A cut that slips by one word, or takes one piece too many or too few, still looks like handwriting, so we check every word with a model trained on the word-list pads: a word is kept only if its own text fits its ink better than the text of the words before and after it, by a margin of 0.05 nats per pen move, better than the same cut one piece longer or shorter, and no worse than the 97th percentile of word-list words. Of the 44,638 words on 2,372 handwritten pages, the cutter places 20,607, on 1,719 pages; 19,867 pass the size checks that every word passes, and 9,820, from 1,600 pages, pass the model's check. They add a quarter more real words, and 54 writers: 22 who wrote no word-list words and 32 whose page words lift them over the 40-word minimum.
+
+\paragraph{A model-guided cutter.} The geometric cutter keeps a word only when no other cut comes close, so it keeps fewer than half of the page words. In a second cutter, geometry only proposes: every placement of each word on the pieces of ink that geometry finds plausible. A trained model scores each placement by the log-likelihood of the ink under the word's text in the writer's hand, summed over pen moves, and a dynamic program picks the cut of the whole page with the highest total; since every piece of ink belongs to exactly one word in every cut, whole cuts compare fairly. A word is kept when the best cut that moves it is worse by at least 2 nats (its max-marginal lead) and its ink fits its text no worse than 97\% of word-list words do (1.135 nats per pen move). On made-up pages laid out from held-out writers' word-list ink, whose cuts are known (40 pages, 391 words), it keeps 92.3\% of the words and cuts 98.3\% of those right, against 63.4\% and 69.0\% for the geometric cutter before its model check. With run 8 as the scoring model it keeps 33,903 words, from 2,192 pages by 194 writers. Run 8 had trained on the 9,246 words the geometric cutter took from the same pages, so the scorer is not independent of the words it judges.
+
+\paragraph{Numbers and sums.} POH-Db's writers wrote numbers but few signs: 16 $\times$, 19 $\div$, 14 $+$ and no $=$. We add 7,200 synthetic numbers, and three of each sign for each writer, made from the real signs (turned within a few degrees, stretched, slanted and wobbled, with stroke order sometimes swapped) or drawn from scratch the way the real ones were drawn; each $=$ is two of the writers' real minus bars, one above the other. Every made sign is checked for shape (two strokes of a $\times$ cross near both their middles, and so on).
+
+\paragraph{Held-out writers and words.}\label{sec:heldout} One writer in eight is held out of training entirely ($\mathrm{crc32}(\text{writer}) \bmod 8 = 0$). Most Persian words in POH-Db are written by many writers: 90\% of the held-out writers' words also occur in training. So we also hold out words: one in ten of the distinct words written at most twenty times, letters only (939 words, 2,984 pieces of ink), which the reader never sees and which every model from run 8 on never trains on.
+
+\paragraph{Measures.} \emph{Word score} is the negative log-likelihood of a held-out word in nats per pen move \citep{greydanus2026pengpt}; for held-out writers we report it alone and after one and three of their words. \emph{Legibility} is the share of held-out words that our reader reads exactly, letters and digits only, written as the most likely ink and sampled at temperature 1, beside the same reader on real ink of the same words.
+
+\paragraph{A reader for Persian.} Ink, real or written, is drawn by the same function at a height of 64 pixels, mirrored so that Persian runs left to right, and read by a CRNN: five convolutional blocks, a two-layer bidirectional LSTM of 256 units and a CTC output over 47 characters. It is trained on the real ink of known writers, without the held-out words, with a little shear, slant and stretch. On 1,500 known words by held-out writers it reads 55.2\% exactly, with a character error of 0.213; on the real ink of held-out words by known writers, 44.0\% and 0.196.
+
+\section{Results}\label{sec:results}
+
+\begin{table}[t]
+\caption{Word score (nats per pen move, lower is better) on 5,472 words by 21 held-out writers, alone and after one and three of their words. Runs 2--7 start from scratch and are 256 wide; runs 8--16 are 208 wide and, except run 9, start from PenGPT's English weights. Every run and seed is in Appendix~\ref{app:all}.}
+\label{tab:runs}
+\vskip 0.1in
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+Run & Alone & After 1 & After 3 \\
+\midrule
+2 & 0.8435 & 0.8437 & 0.8525 \\
+3 & 0.8443 & 0.8449 & 0.8565 \\
+4 & 0.8447 & 0.8460 & 0.8655 \\
+5, 40k steps & 0.8467 & 0.8472 & 0.8625 \\
+5, 60k steps & 0.8357 & 0.8336 & 0.8394 \\
+6, 120k steps & 0.8376 & 0.8340 & 0.8385 \\
+7, pages and signs & 0.8380 & 0.8395 & 0.8649 \\
+8, English start & 0.8224 & 0.8176 & 0.8227 \\
+9, control & 0.8303 & 0.8303 & 0.8434 \\
+10, English start, whole lines & 0.8365 & 0.8317 & 0.8339 \\
+11, English start, no pages & 0.8489 & 0.8440 & 0.8403 \\
+12, English, then Urdu & 0.8348 & 0.8291 & 0.8290 \\
+13, English start, pages recut & \textbf{0.8141} & \textbf{0.8077} & \textbf{0.8068} \\
+14, as 13, old writers only & 0.8191 & 0.8126 & 0.8100 \\
+15, as 14, a third of the pages & 0.8342 & 0.8291 & 0.8285 \\
+16, as 13, looser cut & 0.8272 & 0.8206 & 0.8151 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Training longer helps, up to a point.} Runs 2--4 add numbers and signs to the words and train for 40,000 steps; alone they score within 0.0012 of one another. Run 5, on cleaner word cuts, is no better at 40,000 steps but beats them by about 0.008 at 60,000, seven times that spread. Run 6, trained twice as long (120,000 steps), is no better on held-out writers (0.8376 / 0.8340 / 0.8385), though its own test loss kept falling: the gain from training longer has run out at this size of data.
+
+\paragraph{Pages and signs.} Run 7 adds the words cut from paragraph pages and the synthetic signs, and trains for 60,000 steps like run 5. Alone it scores the same as run 5 (0.8380 against 0.8357), but it gains nothing from a writer's earlier words, and after three of them it is worse (0.8649 against 0.8394). Its legibility also falls (Table~\ref{tab:legible}). Runs 5--7 trained on most of the held-out words, so their legibility flatters them. We did not separate the page words from the signs at this stage; run 11 tests the page words from an English start.
+
+\paragraph{English first.} Run 8 starts from PenGPT's English weights (5.9M parameters, 208 wide, with its stroke merges) and trains on run 7's data without the held-out words. Run 9 is the same model, merges, data, steps and seed, started from scratch. Run 8 scores 0.8224 / 0.8176 / 0.8227 on held-out writers and run 9 0.8303 / 0.8303 / 0.8434; 32.2\% of run 8's most likely never-seen words are read exactly, against 21.8\%. A second seed of run 8 scores 0.8267 / 0.8212 / 0.8205 and reads 29.2\%. Over its two seeds, starting from English lowers the word score by 0.006 alone, close to the spread between seeds, by 0.011 after one of a writer's words and by 0.022 after three, and lifts exact reading from 21.8\% to 30.7\%. Run 9, like runs 5--7, does worse after three of a writer's words than alone; run 8 does not, and gains a little (about 0.005) after one. What a model learned of pen movement, and of matching a writer's earlier words, from English carries over to Persian. Run 8 is also better than runs 2--7 on every measure, but it differs from them in size and data as well.
+
+\paragraph{Whole lines.} PenGPT trains on a few words of one writer drawn at random, so the text it is given is never a phrase anyone wrote. POH-Db keeps the order of its words: the two- and three-word prompts, which are word groups rather than phrases, and the paragraph pages, whose cut words keep their place and are sentences someone wrote. In run 10, a quarter of the examples are instead consecutive words of one written line or page, in the order written (8,784 training words have their successor; synthetic ink never does); everything else is as run 8. Its test loss was lowest at step 18,000, and that checkpoint is worse than run 8 on every measure: 0.8365 / 0.8317 / 0.8339 on held-out writers, and 21.2\% of its most likely words read exactly, against 32.2\%. Its final checkpoint, at 60,000 steps, predicts held-out writers worse still (0.8714 / 0.8684 / 0.8510) but writes about as legibly as run 8 (28.8\% read exactly), so whole lines cost prediction at either checkpoint, while at 60,000 steps run 10 reads within the range of run 8's two seeds; its 21.2\% belongs to the early checkpoint. Our measures ask for single words, or words after unrelated words of the same writer, which is what run 8 trains on and run 10 sees a quarter less often; whole lines may matter for writing phrases, which we do not measure. A phrase-level test, writing consecutive words of held-out pages, would judge run 10 on its own terms.
+
+\paragraph{Page words.} Run 11 is run 8 without the words cut from paragraph pages: 38,779 training words instead of 46,783, everything else the same. It is clearly worse on held-out writers, 0.8489 / 0.8440 / 0.8403 against 0.8224 / 0.8176 / 0.8227. Its most likely ink reads 30.7\% exactly, within the spread of run 8's two seeds (32.2\% and 29.2\%), and its sampled ink a little better (15.2\% against 10.0\% and 9.8\%). Starting from English, the page words help the prediction of new writers and cost nothing measurable in legibility.
+
+\paragraph{Pages cut again.} Run 13 replaces the page words of run 8 with the words the model-guided cutter takes from the same pages (32,081 after removing held-out words, matched as the reader matches them, without punctuation), adding 55 writers whose pages had given no words before: 65,263 training words from 250 writers instead of 46,783 from 207. It is the best run on held-out writers, 0.8141 / 0.8077 / 0.8068 against 0.8224 / 0.8176 / 0.8227 for run 8, and gains from a writer's earlier words as run 8 does. Its ink is read less well: 26.7\% of its most likely words exactly, against 32.2\%. The word score asks how well a model predicts a new writer's real ink; the reader asks whether its own ink is readable. More page words help the first and, here, cost the second. A second seed of each (new initial weights and batch order, same data and split) confirms both effects. Run 8 scores 0.8267 / 0.8212 / 0.8205 and reads 29.2\% exactly; run 13 scores 0.8142 / 0.8084 / 0.8116 and reads 25.8\%. Over the two seeds, run 13 is better on held-out writers by 0.010 / 0.011 / 0.012, about twice the spread between seeds, and worse on legibility by 4.5 points (30.7\% against 26.3\%), with no overlap between the two runs' seeds. Run 14 is run 13 without the 1,253 recut page words of the 55 new writers, so it trains on the same 207 writers as run 8. It scores 0.8191 / 0.8126 / 0.8100, between runs 13 and 8, and reads 22.5\% exactly, lower still. The new writers are not what costs legibility; the recut page words themselves are, three times as many as the old ones (30,828 against 9,246) and cut by a model. Run 15 separates the two: it keeps a random 9,246 of run 14's recut page words, as many as run 8 had from the old cutter, from the same writers, so that only the cutter differs. It is worse than run 8 on both measures: 0.8342 / 0.8291 / 0.8285 on held-out writers, and 27.0\% read exactly, as low as run 13. (Its test loss was lowest at step 24,000; its final checkpoint is worse on held-out writers, 0.8610 / 0.8541 / 0.8464, and reads 26.2\%.) Word for word, then, the recut page words are worse training data than the old ones; the model-guided cutter is more precise on made-up pages, but its words cost legibility here. What made run 13 the best predictor of held-out writers is their number. One reading is that the cutter keeps a word only when run 8 finds its ink likely, and so favours ink that a model like run 8 already writes well. Run 16 tests this: it is run 13 with the page words kept at looser thresholds (a lead of 1 nat and up to 1.5 nats per move, instead of 2 and 1.135), which on made-up pages keeps 98.0\% of words, 96.1\% of them cut right, against 92.3\% and 98.3\%. It adds 4,993 page words (37,074 in all) but reads no better, 26.8\% exactly, and predicts held-out writers worse, 0.8272 / 0.8206 / 0.8151. The strict thresholds were not holding back harder ink; the extra words only add noise. Runs 14--16 have one seed each.
+
+\paragraph{Urdu between English and Persian.} OUHD-L \citep{ouhdl,hussain2026online} is online Urdu handwriting: 2,403 lines by 311 writers. Urdu shares most of its letters with Persian, but some are written differently by hand, so we never mix it into the Persian data. We cut its forms into words with the model-guided cutter, scoring Urdu-only letters as their nearest Persian shapes, and keep only words written wholly in Persian letters: 7,299 words from 284 writers, about 88\% cut correctly by eye on a frozen sample of 96; 7,131 remain after removing the held-out words. Run 12 starts from the English weights, trains on these for 6,000 steps, then trains on POH-Db exactly as run 8. It is worse than run 8: 0.8348 / 0.8291 / 0.8290 on held-out writers, and 25.3\% of its most likely words read exactly, against 32.2\%; as with run 11, only its sampled ink reads a little better (14.2\% against 10.0\%). A small, differently shaped hand placed between English and Persian costs more than it brings.
+
+\paragraph{Legibility.} The reader reads the real ink of 600 held-out words by known writers with a character error of 0.196 and 44.0\% exactly; this is the mark to reach. Runs 5 and 6 trained on 807 of these 939 words and run 7 on all of them, so their numbers flatter them; from run 8 on the words are unseen.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{llcc}
+\toprule
+Run & Ink & Char.\ error & Exact \\
+\midrule
+real ink & & 0.196 & 44.0\% \\
+5, 60k & most likely & 0.289 & 24.3\% \\
+5, 60k & sampled & 0.477 & 11.2\% \\
+6, 120k & most likely & 0.281 & 26.2\% \\
+6, 120k & sampled & 0.537 & 7.3\% \\
+7, pages and signs & most likely & 0.304 & 22.7\% \\
+7, pages and signs & sampled & 0.573 & 6.2\% \\
+8, English start & most likely & \textbf{0.253} & \textbf{32.2\%} \\
+8, English start & sampled & 0.474 & 10.0\% \\
+9, control & most likely & 0.300 & 21.8\% \\
+9, control & sampled & 0.478 & 8.2\% \\
+10, whole lines & most likely & 0.310 & 21.2\% \\
+10, whole lines & sampled & 0.566 & 6.2\% \\
+11, no pages & most likely & 0.276 & 30.7\% \\
+11, no pages & sampled & 0.459 & 15.2\% \\
+12, English, then Urdu & most likely & 0.278 & 25.3\% \\
+12, English, then Urdu & sampled & 0.449 & 14.2\% \\
+13, pages recut & most likely & 0.286 & 26.7\% \\
+13, pages recut & sampled & 0.499 & 12.0\% \\
+14, old writers only & most likely & 0.296 & 22.5\% \\
+14, old writers only & sampled & 0.463 & 13.5\% \\
+15, a third of pages & most likely & 0.286 & 27.0\% \\
+15, a third of pages & sampled & 0.456 & 9.7\% \\
+16, looser cut & most likely & 0.291 & 26.8\% \\
+16, looser cut & sampled & 0.474 & 11.7\% \\
+\bottomrule
+\end{tabular}
+\caption{Legibility: 600 held-out words by known writers, read by our Persian reader, letters and digits only; sampled at temperature 1. Runs 5--7 trained on these words.}
+\label{tab:legible}
+\end{table}
+
+Training longer makes the most likely ink a little clearer and the sampled ink worse (runs 5 and 6): run 6 is more sure of itself, and wanders further when it is not.
+
+\section{Discussion}
+
+\paragraph{What carries over from English.} A model that has only ever written English, in another script and the other direction, is a better start for Persian than none. The gain is largest where PenGPT's own training is strongest, in using a few of a writer's words. Run 9, from scratch, predicts a new writer worse after three of their words than alone (0.8434 against 0.8303); run 8 does not (0.8216 against 0.8246, over two seeds). Persian shares little with English on the page, so what carries over is not letter shapes but pen movement and the habit of reading a writer's hand off earlier words. The tokenizer helps here: both models write on the same grid with the same merges, and a merge is a short run of pen steps, not a letter, so it serves either script.
+
+\paragraph{What Persian asks for.} Persian asks for three things that English does not. Words start at their right edge, which we handle by placing each word's right edge at the origin; nothing in the model is changed. A word breaks into pieces wherever a non-joining letter stands, and its dots and bars come as separate strokes, usually after the piece and sometimes after the whole word; the model learns this order from the data alone. And many Persian words are written by many writers, so a held-out writer is not enough: a model can be good on new writers and still have learned the words. Our held-out words close that gap for legibility.
+
+\paragraph{Two measures that disagree.} The word score asks how likely a model finds a new writer's real ink; the reader asks whether the model's own ink can be read. Most of our changes move both the same way, but more page words do not: run 13 is the best predictor of new writers and writes less legibly than run 8, on both of two seeds. One possible reason, which we have not tested: a model trained on more page words, more loosely written than word-list words, spreads its probability over more ways of writing a word, which helps it predict a new hand and makes its own most likely word less clear. It is not the new writers: run 14, with run 8's writers, reads no better than run 13. Which measure matters depends on use: run 13 for imitating a person's hand, run 8 for writing that should be read.
+
+\paragraph{The data.} At about 50,000 words, data limits us more than the model: training longer stopped helping at 60,000 steps, and the largest gains came from more ink (page words) and from ink seen before (English). The paragraph pages hold almost as many words as the word-list pads, so how they are cut matters. A more precise cutter is not enough by itself: the model-guided cutter is right more often on made-up pages than the geometric cutter before its model check (we did not measure the checked words), yet word for word its words make less legible models than the checked geometric words. One possible reason is that its scorer, run 8, had trained on words from the same pages; another, that the geometric cutter keeps only words cut where the gaps are plain, which may favour clearly written words. Each run beyond runs 8 and 13 has one seed, so the finer orderings among runs 13--16 are suggestive.
+
+\section*{Limitations}
+POH-Db is released under AGPL-3.0, a licence written for software \citep{pohdb2023dataset}; until its authors say how it applies to a model trained on the data, we release code but not weights or data. The made signs are cleaner and more alike than real ones. The model writes the everyday hand of POH-Db's writers, not nasta`liq. Only runs 8 and 13 have a second seed; differences between other runs smaller than the spread between those seeds (about 0.005 in word score and 3 points in exact reading) should be read with care. We score each run's checkpoint with the lowest test loss, which for runs 10 and 15 came early in training (Appendix~\ref{app:hyper}); their final checkpoints predict held-out writers worse, and run 10's writes more legibly than its early one. The model that scored the model-guided cutter's words had trained on words from the same pages. Our reader reads only 44\% of real held-out words exactly, so legibility is measured against that ceiling, and by one reader. Every measure is of single words; we do not measure whole lines or phrases.
+
+\section*{Impact Statement}
+A model that writes in a person's hand from a few of their words could be used to forge handwriting. Ours writes single words at low resolution, legibly about a quarter of the time, and is far from passing as a person's writing; but the method would improve with more data, and online handwriting, unlike a scanned page, records how a signature or a note was made as well as what it looks like. On the other side, Persian is written by tens of millions of people and is poorly served by handwriting tools; a model that writes it in many hands, and a reader that reads it, can supply training data for recognizers, handwriting fonts and teaching material for a script whose shapes change with their neighbours.
+
+\bibliography{kharchang}
+\bibliographystyle{icml2025}
+
+\newpage
+\appendix
+\onecolumn
+
+\section{Data pipeline details}\label{app:pipeline}
+
+\paragraph{Word-list pads.} A pad holds one to three words a line, one line per prompt. We find the lines from the order and height of the strokes, and cut each line at the gaps between pieces of ink that best fit the widths its words' letters ask for. Of the 53,751 handwritten word-list words, 2,240 lines are lost because a pad's lines cannot be told apart and 10,316 words because a line cannot be cut into its words; number pads holding sums are cut by their own rules (a sign must have the shape of its sign, the numbers must read left to right as written, and each number must have as many pieces as digits), which loses 173 sums. Every word is then scaled with its writer's other words so that their median 2--98\% ink height matches PenGPT's x-height, its baseline is set at the densest row of ink and its right edge at $x=0$, and its points are resampled 0.01 apart. A word more than four times or less than a quarter of its writer's median height, or wider than 3.0, is dropped, as is every writer with fewer than 40 words.
+
+\paragraph{Geometric page cutter.} A page is cut into lines where the pen returns to the right margin, and each line into words by a dynamic program over its pieces of ink in reading order, scoring each word's width against what its letters ask. A word is kept only when no other cut comes close. A model trained on the word-list pads then checks each word: its own text must fit its ink better than the texts of the words before and after it by 0.05 nats per pen move, better than the same cut one piece longer or shorter, and no worse than 97\% of word-list words. Of 44,638 words on 2,372 pages, 20,607 are cut (1,719 pages), 19,867 pass the size and writer checks and 9,820 pass the model (1,600 pages).
+
+\paragraph{Model-guided page cutter.} Geometry proposes every placement of each word on a run of consecutive pieces whose geometric score is within 6 of the best; the scale of each page is set by the median height of its geometric words. The model scores every proposal once, and forward and backward passes of a dynamic program give the best whole cut and each word's max-marginal lead. With run 8 scoring, 40,987 words are placed on 2,192 pages; 100 pages have no cut that fits, 79 have fewer pieces than words, and 16 words have no scale. Of the words placed, 1,889 have a lead under 2 nats and 5,195 fit worse than 1.135 nats per pen move, leaving 33,903 (32,081 after removing held-out words). Table~\ref{tab:cutgrid} shows how precision on made-up pages changes with the two thresholds; run 16 uses a lead of 1 and 1.5 nats per move, which keeps 37,074 page words.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{cccc}
+\toprule
+Lead (nats) & Worst fit (nats/move) & Kept & Right \\
+\midrule
+2 & 1.135 & 92.3\% & 98.3\% \\
+2 & 1.5 & 96.4\% & 96.6\% \\
+1 & 1.135 & 93.6\% & 97.8\% \\
+1 & 1.5 & 98.0\% & 96.1\% \\
+0 & none & 100.0\% & 95.1\% \\
+\bottomrule
+\end{tabular}
+\caption{The model-guided cutter on 40 made-up pages (391 words) of held-out writers, scored by run 8. The geometric cutter, before its model check, keeps 63.4\% of these words and cuts 69.0\% of those right.}
+\label{tab:cutgrid}
+\end{table}
+
+\paragraph{OUHD-L.} Each writer's form of up to eight lines is cut as one page, the lines stacked in order, since the transcript's line breaks do not always match where the writer wrapped. Punctuation and digits in the transcript are cut as words of their own. Letters found only in Urdu, such as \fa{ہ ھ ے ں ٹ ڈ ڑ}, are scored as their nearest Persian letters, and only words written wholly in Persian letters are kept: of the words placed, 11,834 contain Urdu-only letters, 2,766 fit badly and 1,071 are unsure, leaving 7,299 from 284 of the 311 forms. By eye, 84 of a frozen sample of 96 are cut right, 11 wrong (a piece too many or too few) and one unclear.
+
+\paragraph{Held-out words.} A training word is removed if, without punctuation, diacritics and zero-width non-joiners, it is one of the 939 held-out words.
+
+\section{Hyperparameters}\label{app:hyper}
+
+Every run uses PenGPT's tokenizer (grid 0.02, 512 merges, vocabulary 526), 8 layers and 4 heads, sequences of up to 256 stroke tokens and 80 text bytes, up to four words by one writer, batches of 64, and PenGPT's default optimizer settings: Muon for matrices (learning rate 0.04) and AdamW for embeddings and the rest (6\,$\times$\,10$^{-3}$), 200 warm-up steps, the learning rate falling to zero over the last 80\% of training, weight decay 10$^{-4}$ and gradient clipping at 1.0. Augmentation rotates by up to 2$^\circ$ and stretches and shears by up to 10\%. One writer in eight is held out. The data seed is 1337 throughout; the second seeds of runs 8 and 13 change the initial weights and batch order but not the split. Test loss is measured every 2,000 steps (4,000 for run 6, 500 for the OUHD-L stage of run 12) on 1,000 words of training writers, and we score the checkpoint with the lowest.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lllrrrr}
+\toprule
+Run & Start & Data & Items & Writers & Steps & Scored \\
+\midrule
+2 & scratch, 256 wide & word pads, real numbers & 33,326 & 164 & 40k & 34k \\
+3 & scratch, 256 wide & + synthetic numbers & 39,026 & 164 & 40k & 40k \\
+4 & scratch, 256 wide & + real signs, more numbers & 39,186 & 164 & 40k & 40k \\
+5 & scratch, 256 wide & cleaner word cuts & 37,513 & 161 & 60k & 60k \\
+6 & scratch, 256 wide & as 5 & 37,513 & 161 & 120k & 120k \\
+7 & scratch, 256 wide & + page words, synthetic signs & 49,362 & 207 & 60k & 60k \\
+8 & English & 7 without held-out words & 46,783 & 207 & 60k & 58k \\
+8, seed 1 & English & as 8 & 46,783 & 207 & 60k & 60k \\
+9 & scratch, 208 wide & as 8 & 46,783 & 207 & 60k & 60k \\
+10 & English & as 8, a quarter whole lines & 46,783 & 207 & 60k & 18k \\
+11 & English & 8 without page words & 38,779 & 207 & 60k & 54k \\
+12 & English, then OUHD-L & as 8 & 46,783 & 207 & 6k + 60k & 5k + 58k \\
+13 & English & 8 with pages recut by model & 65,263 & 250 & 60k & 60k \\
+13, seed 1 & English & as 13 & 65,263 & 250 & 60k & 58k \\
+14 & English & 13 without its 55 new writers & 64,352 & 207 & 60k & 60k \\
+15 & English & 14 with a third of its page words & 46,437 & 207 & 60k & 24k \\
+16 & English & 13 cut at looser thresholds & 69,314 & 250 & 60k & 52k \\
+\bottomrule
+\end{tabular}
+\caption{Runs. Items are training words, real and synthetic (about 10,000 numbers and signs from run 7 on); writers are training writers. Scored is the step of the checkpoint we measure.}
+\label{tab:hyper}
+\end{table}
+
+\section{Every measure for every run}\label{app:all}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lccccccc}
+\toprule
+& \multicolumn{3}{c}{Word score, held-out writers} & \multicolumn{2}{c}{Most likely ink} & \multicolumn{2}{c}{Sampled, $T{=}1$} \\
+Run & Alone & After 1 & After 3 & Char.\ error & Exact & Char.\ error & Exact \\
+\midrule
+real ink & & & & 0.196 & 44.0\% & & \\
+2 & 0.8435 & 0.8437 & 0.8525 & -- & -- & -- & -- \\
+3 & 0.8443 & 0.8449 & 0.8565 & -- & -- & -- & -- \\
+4 & 0.8447 & 0.8460 & 0.8655 & -- & -- & -- & -- \\
+5 & 0.8357 & 0.8336 & 0.8394 & 0.289$^*$ & 24.3\%$^*$ & 0.477$^*$ & 11.2\%$^*$ \\
+6 & 0.8376 & 0.8340 & 0.8385 & 0.281$^*$ & 26.2\%$^*$ & 0.537$^*$ & 7.3\%$^*$ \\
+7 & 0.8380 & 0.8395 & 0.8649 & 0.304$^*$ & 22.7\%$^*$ & 0.573$^*$ & 6.2\%$^*$ \\
+8 & 0.8224 & 0.8176 & 0.8227 & 0.253 & 32.2\% & 0.474 & 10.0\% \\
+8, seed 1 & 0.8267 & 0.8212 & 0.8205 & 0.275 & 29.2\% & 0.503 & 9.8\% \\
+9 & 0.8303 & 0.8303 & 0.8434 & 0.300 & 21.8\% & 0.478 & 8.2\% \\
+10 & 0.8365 & 0.8317 & 0.8339 & 0.310 & 21.2\% & 0.566 & 6.2\% \\
+10, step 60k & 0.8714 & 0.8684 & 0.8510 & 0.268 & 28.8\% & 0.415 & 13.7\% \\
+11 & 0.8489 & 0.8440 & 0.8403 & 0.276 & 30.7\% & 0.459 & 15.2\% \\
+12 & 0.8348 & 0.8291 & 0.8290 & 0.278 & 25.3\% & 0.449 & 14.2\% \\
+13 & 0.8141 & 0.8077 & 0.8068 & 0.286 & 26.7\% & 0.499 & 12.0\% \\
+13, seed 1 & 0.8142 & 0.8084 & 0.8116 & 0.284 & 25.8\% & 0.531 & 9.7\% \\
+14 & 0.8191 & 0.8126 & 0.8100 & 0.296 & 22.5\% & 0.463 & 13.5\% \\
+15 & 0.8342 & 0.8291 & 0.8285 & 0.286 & 27.0\% & 0.456 & 9.7\% \\
+15, step 60k & 0.8610 & 0.8541 & 0.8464 & 0.286 & 26.2\% & 0.436 & 16.3\% \\
+16 & 0.8272 & 0.8206 & 0.8151 & 0.291 & 26.8\% & 0.474 & 11.7\% \\
+\bottomrule
+\end{tabular}
+\caption{Every run and seed. Word score on 5,472 words by 21 held-out writers; legibility on 600 held-out words by known writers. $^*$Runs 5--7 trained on most of these words. Runs 2--4 were not read. Runs 10 and 15 are also given at their final step.}
+\label{tab:all}
+\end{table}
+
+\end{document}

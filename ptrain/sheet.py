@@ -1,6 +1,6 @@
 """Draw words from a .hand.parquet with their labels: a check that the cutting and the frame are right."""
 import sys, random
-sys.path.insert(0, '..')
+sys.path.insert(0, '../pengpt')
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from strokes import Strokes

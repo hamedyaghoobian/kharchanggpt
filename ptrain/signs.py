@@ -6,7 +6,7 @@ Turned only a little (a + turned 45 degrees is a ×), at the real ones' sizes an
 
   python signs.py poh10.hand.parquet poh11.hand.parquet [--per-writer 3] [--sheet signs_made.png]"""
 import argparse, sys, random
-sys.path.insert(0, '..'); sys.path.insert(0, '../pohdb')
+sys.path.insert(0, '../pengpt'); sys.path.insert(0, '../pohdb')
 import numpy as np
 from strokes import Strokes, save_strokes
 from build import resample, SPACING

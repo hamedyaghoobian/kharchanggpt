@@ -27,6 +27,7 @@ class DataConfig:
     holdout: int = 20
     max_train: int = 0
     max_words: int = 4
+    lines: float = 0.0   # chance a training example is consecutive words of one written line or page, in order
     max_seq_length: int = 256
     max_text_length: int = 50
     text_end: bool = True
@@ -108,6 +109,8 @@ class TrainConfig:
     train_seed: int = 0
     out_dir: str = "out/default"
     resume: str = ""
+    init: str = ""    # start from another checkpoint's weights and merges, at step 0 (fine-tuning); see init_from
+    merges_from: str = ""   # take only another checkpoint's merges (the control for --init: same tokens, fresh weights)
     wandb: bool = False
     wandb_project: str = "pengpt"
     wandb_entity: str = ""
@@ -578,11 +581,28 @@ class PenDataset:
     def encode_text(self, told, ink=None, strokes=None):
         return self.told.encode(told, *(self.ask if ink is None and strokes is None else (ink, strokes)))
 
+    def set_lines(self, following):
+        """following[i]: the word written right after word i on the same line or page, or -1."""
+        mine = np.zeros(len(following), bool)
+        mine[self.indices] = True
+        self.following = np.where((following >= 0) & mine[np.maximum(following, 0)], following, -1)
+        self.starts = self.indices[self.following[self.indices] >= 0]
+
+    def line(self, rng):
+        chosen = [int(self.starts[rng.integers(len(self.starts))])]
+        n = rng.integers(2, self.cfg.max_words + 1)
+        while len(chosen) < n and self.following[chosen[-1]] >= 0:
+            chosen.append(int(self.following[chosen[-1]]))
+        return chosen
+
     def draw(self, rng):
         cfg, group = self.cfg, self.groups[rng.choice(len(self.groups), p=self.group_p)]
         n = min(cfg.max_words, len(group))
         limit = rng.integers(1, n + 1) if n > 1 else 1
-        chosen = rng.choice(group, size=n, replace=False)[:limit] if n > 1 else [rng.choice(group)]
+        if self.augment and cfg.lines > 0 and len(getattr(self, 'starts', ())) and rng.random() < cfg.lines:
+            chosen = self.line(rng)
+        else:
+            chosen = rng.choice(group, size=n, replace=False)[:limit] if n > 1 else [rng.choice(group)]
         words = [self.bank_points[i] for i in chosen]
         if self.augment:
             altering, how = cfg.stroke_swap or cfg.stroke_reverse or cfg.loop_start, bend(cfg, rng) if self.hand else None
@@ -808,11 +828,32 @@ def hand_datasets(cfg, merges=None, sources=None):
                           weights=weights, sources=sources)
 
     train, test = build(train_ix, cfg.seed, cfg.augment > 0), build(test_ix, cfg.seed + 1, False)
+    if cfg.lines > 0:
+        train.set_lines(written_order(data, start))
+        print(f"Lines: {len(train.starts)} words have the next word of their line or page in training; "
+              f"{cfg.lines:.0%} of examples are such runs")
     test.parts, test.seen = {name: build(ix, cfg.seed + 1, False) for name, ix in parts.items()}, {}
     test.unseen = {name: by_writer(build, ix, data) for name, ix in unseen.items() if len(ix)}
     print(f"Word bank: {len(train_ix)} train / {len(test_ix)} test words from {len(sources) - 1} writers; "
           f"{sum(len(d.groups) for d in test.unseen.values())} writers held out; stroke vocab {stroke_tok.vocab_size}")
     return train, test, stroke_tok
+
+
+def written_order(data, start):
+    """For each word, the word written right after it on the same line or page ('pad/line/word' ids whose pad is a
+    number: real POH-Db pads, not synthetic ink), or -1."""
+    following, at = np.full(int(start[-1]), -1), {}
+    for f, offset in zip(data.files, start):
+        if "id" not in f.cols:
+            continue
+        for j, k in enumerate(f.cols["id"]):
+            pad, _, rest = f.tables["id"][k].partition("/")
+            line, _, word = rest.partition("/")
+            if pad.isdigit() and word.isdigit():
+                at[(pad, line, int(word))] = offset + j
+    for (pad, line, word), i in at.items():
+        following[i] = at.get((pad, line, word + 1), -1)
+    return following
 
 
 def by_writer(build, rows, data):
@@ -1573,6 +1614,32 @@ def warm(step_model, model, batch_size, device, mixed=False, tokens=0):
     print(f"compiled {len(widths)} batch widths in {time.time() - t0:.0f}s")
 
 
+def init_from(model, init, path):
+    """Fine-tuning: copy another checkpoint's weights into a model built for this data. The tokenizer's merges were
+    already taken from it (create_datasets). Rows that cannot carry over are filled: text positions beyond the old
+    window get the mean of its positions, and every writer starts from the old model's unknown-writer vector (row 0).
+    Step, best loss and optimizer state are not taken: training starts at step 0."""
+    own, done, filled = model.state_dict(), [], []
+    for k, v in init["model"].items():
+        if k not in own:
+            raise KeyError(f"{path}: {k} has no place in this model")
+        w = own[k]
+        v = v.to(w.dtype)
+        if v.shape == w.shape:
+            w.copy_(v); done.append(k)
+        elif k.endswith("ctx_pos_emb.weight") and v.shape[1:] == w.shape[1:]:
+            n = min(len(v), len(w)); w[:n].copy_(v[:n]); w[n:].copy_(v.mean(0, keepdim=True).expand(len(w) - n, -1))
+            filled.append(f"{k} {tuple(v.shape)}->{tuple(w.shape)}")
+        elif k.endswith("source_emb.weight") and v.shape[1:] == w.shape[1:]:
+            w.copy_(v[:1].expand(len(w), -1)); filled.append(f"{k} {tuple(v.shape)}->{tuple(w.shape)}")
+        else:
+            raise ValueError(f"{path}: {k} is {tuple(v.shape)} there and {tuple(w.shape)} here")
+    missing = [k for k in own if k not in init["model"]]
+    if missing:
+        raise KeyError(f"{path} has no weights for {missing}")
+    print(f"Started from {path}: {len(done)} tensors copied, filled {filled}", flush=True)
+
+
 def train(data_cfg, model_cfg, train_cfg):
     device = distribute(train_cfg)
     torch.set_float32_matmul_precision("high")
@@ -1592,14 +1659,20 @@ def train(data_cfg, model_cfg, train_cfg):
                   f"(checkpoint value, command-line value)")
         data_cfg = resumed_cfg
 
+    init = read_checkpoint(train_cfg.init, "cpu") if train_cfg.init and not ckpt else None
     torch.manual_seed(data_cfg.seed + train_cfg.train_seed)
     train_dataset, test_dataset, stroke_tok = create_datasets(
-        data_cfg, merges=ckpt["merges"] if ckpt else None, sources=ckpt.get("sources") if ckpt else None)
+        data_cfg, merges=ckpt["merges"] if ckpt else (init["merges"] if init else
+                                                      (read_checkpoint(train_cfg.merges_from, "cpu")["merges"]
+                                                       if train_cfg.merges_from else None)),
+        sources=ckpt.get("sources") if ckpt else None)
 
     source_id(train_dataset, train_cfg.showcase_source)
 
     model = build(fit(model_cfg, train_dataset)).to(device)
     attach_pen_deltas(model, stroke_tok)
+    if init:
+        init_from(model, init, train_cfg.init)
     optimizers = make_optimizers(model, train_cfg)
     torch.manual_seed(data_cfg.seed + train_cfg.train_seed + RANK)
 

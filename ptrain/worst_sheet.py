@@ -1,6 +1,6 @@
 """The words a checkpoint finds hardest (word_loss.parquet), drawn with their labels, 4 to a row."""
 import sys
-sys.path.insert(0, '..')
+sys.path.insert(0, '../pengpt')
 import numpy as np, pandas as pd
 from strokes import Strokes
 from PIL import Image, ImageDraw, ImageFont

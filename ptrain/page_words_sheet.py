@@ -1,6 +1,6 @@
 """Random page words kept (left half) and rejected (right half) by verify_pages, each with its label."""
 import sys, random, numpy as np
-sys.path.insert(0, '..')
+sys.path.insert(0, '../pengpt')
 from strokes import Strokes
 from PIL import Image, ImageDraw, ImageFont
 raw, ver, out = sys.argv[1:4]

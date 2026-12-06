@@ -232,7 +232,7 @@ def main():
           'signs:', Counter(r['label'] for r in out if r['label'] in SIGNS))
     n = Counter(r['writer'] for r in out)
     print('writers with >=150 words', sum(v >= 150 for v in n.values()), '>=300', sum(v >= 300 for v in n.values()))
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../pengpt'))
     from strokes import save_strokes
     save_strokes(out, a.out, unit=2e-3)
     print('saved', a.out)

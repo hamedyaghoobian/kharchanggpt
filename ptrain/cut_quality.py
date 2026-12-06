@@ -1,6 +1,6 @@
 """Share of fragments (much narrower per letter than the writer's usual) and merges (much wider), by kind of pad."""
 import sys, glob
-sys.path.insert(0, '..'); sys.path.insert(0, '../pohdb')
+sys.path.insert(0, '../pengpt'); sys.path.insert(0, '../pohdb')
 import numpy as np, pandas as pd, poh
 from strokes import Strokes
 S = Strokes(sys.argv[1]); f = S.files[0]

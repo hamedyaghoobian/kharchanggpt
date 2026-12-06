@@ -4,11 +4,11 @@ English, so the prompt after '::' is English; it is drawn once per line (the sam
 
   python write_fa.py out/p1/best.pt sheet.png [--temp 0.8] [--n 6] [--sketch ../sketchmodel/sketch.npz]"""
 import argparse, sys, zlib
-sys.path.insert(0, '..')
+sys.path.insert(0, '../pengpt')
 import numpy as np, torch
 from PIL import Image, ImageDraw, ImageFont
 import pengpt as P
-sys.path.insert(0, '../inference')
+sys.path.insert(0, '../pengpt/inference')
 
 SIGNS, DIGITS = set('×÷+-='), set('۰۱۲۳۴۵۶۷۸۹٫-')
 

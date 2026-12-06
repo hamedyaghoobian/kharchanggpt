@@ -7,7 +7,7 @@ A real number is cut only when it falls into exactly as many separate pieces of 
 pieces were written left to right (Persian numbers are written that way, even inside right-to-left text). Each
 character keeps its height against the baseline; the gap after it is taken from the same writer's real gaps."""
 import argparse, sys, random
-sys.path.insert(0, '..')
+sys.path.insert(0, '../pengpt')
 from collections import defaultdict, Counter
 import numpy as np
 from strokes import Strokes, save_strokes

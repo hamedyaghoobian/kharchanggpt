@@ -4,7 +4,7 @@ ones (turned, stretched, slanted, a little wobbly; stroke order and direction so
 
   python times.py poh9.hand.parquet poh10.hand.parquet [--per-writer 3] [--sheet times.png]"""
 import argparse, sys, random
-sys.path.insert(0, '..'); sys.path.insert(0, '../pohdb')
+sys.path.insert(0, '../pengpt'); sys.path.insert(0, '../pohdb')
 import numpy as np
 from strokes import Strokes, save_strokes
 from build import resample, SPACING

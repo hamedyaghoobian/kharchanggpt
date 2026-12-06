@@ -2,7 +2,7 @@
 
   python word_loss.py out/p4/best.pt poh2.hand.parquet word_loss.parquet"""
 import sys
-sys.path.insert(0, '..')
+sys.path.insert(0, '../pengpt')
 import numpy as np, torch, torch.nn.functional as F, pandas as pd
 import pengpt as P
 from strokes import Strokes

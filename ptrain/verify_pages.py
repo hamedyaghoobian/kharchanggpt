@@ -5,7 +5,7 @@ Words not from paragraph pages pass through unchanged.
 
   python verify_pages.py out/p5/best.pt poh8raw.hand.parquet poh8.sentences.json poh8.hand.parquet [--lead 0.05]"""
 import argparse, json, sys
-sys.path.insert(0, '..')
+sys.path.insert(0, '../pengpt')
 from collections import Counter
 import numpy as np, torch, torch.nn.functional as F
 import pengpt as P
