@@ -8,10 +8,13 @@ what every Persian teacher has called a pupil's illegible scrawl, and what a mod
 
 Given a word and a writer, it writes the word as that writer might have, right to left, stroke by stroke: their stroke order,
 where their dots fall, how their letters join. It writes words, numbers and sums (with ×, ÷, + and =), and short sentences
-word by word. The model is small (8.8 million parameters) and is tested on writers it never trained on.
+word by word. The model is small (5.9 million parameters) and is tested on writers it never trained on.
 
-Status: in training. **No trained weights are released yet**, and no data is in this repository: the licence of the
-training data is being settled first.
+Trained on [POH-Db](https://github.com/SLTLabAUT/POH-Db) (SLTLabAUT, Dec. 2023).
+
+The trained model runs in your browser on [its write-up page](https://hamedyaghoobian.com/commons/kharchanggpt/), and the
+weights are the 5 MB file it loads, [kharchanggpt.npz](https://hamedyaghoobian.com/assets/kharchanggpt/kharchanggpt.npz),
+in the packed form PenGPT's own pen reads (writers appear only as random ids). No data is in this repository.
 
 ## What this fork adds
 
@@ -34,8 +37,12 @@ cd .. && python3 pengpt.py train --dataset ptrain/poh.hand.parquet --out_dir ptr
 
 ## Licence
 
-Apache 2.0, the same as PenGPT, which this is a fork of (`LICENSE`, `NOTICE`). The training data keeps its own terms and is
-not covered by this licence.
+The code is Apache 2.0, the same as PenGPT, which this is a fork of (`LICENSE`, `NOTICE`).
+
+The trained weights are released under the [AGPL-3.0](https://hamedyaghoobian.com/assets/kharchanggpt/LICENSE.txt), at the
+request of POH-Db's authors. POH-Db was made by the Speech and Language Technology Lab at Amirkabir University of Technology
+(SLTLabAUT) with DeepMine, from the handwriting of the people who wrote on [FarsiHandwriting.ir](https://farsihandwriting.ir/);
+it keeps its own terms (AGPL-3.0) and is not covered by this repository's licence.
 
 Part of [Commons](https://hamedyaghoobian.com/commons/). Its sibling, [Dastkhat](https://github.com/hamedyaghoobian/dastkhat),
 writes Persian by hand from a font.
