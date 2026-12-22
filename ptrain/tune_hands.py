@@ -3,7 +3,7 @@ Each candidate writes 40 common words after its three, greedily; the reader read
 training labels and exclude every held-out word, so the legibility benchmark stays untouched. The best index per hand
 goes into the demo as HAND_SEED in pen.js, one hex digit per writer.
 
-  python tune_hands.py hand_cands.json hand_tuned.json 40"""
+  python tune_hands.py hand_cands.json hand_tuned.json 40 [checkpoint, default out/p8/best.pt]"""
 import collections, json, sys
 sys.path.insert(0, '../pengpt'); sys.path.insert(0, '.')
 import numpy as np, torch
@@ -17,7 +17,7 @@ bank, labels, writers, real = R.load_words('poh12.hand.parquet')
 count = collections.Counter(R.plain(labels[i]) for i in real)
 words = [w for w, _ in count.most_common() if w not in held and w.isalpha() and 2 <= len(w) <= 7 and w not in HAND.split()][:N]
 print('tuning words:', ' '.join(words), flush=True)
-model, ds, cfg, ck = P.load_for_sampling('out/p8/best.pt', dev); model.eval()
+model, ds, cfg, ck = P.load_for_sampling(sys.argv[4] if len(sys.argv) > 4 else 'out/p8/best.pt', dev); model.eval()
 st = ds.stroke_tok
 guide = 2.0 if ds.cfg.label_drop > 0 else 1.0
 told = torch.from_numpy(np.stack([ds.encode_text(HAND + ' ' + w) for w in words])).to(dev)
